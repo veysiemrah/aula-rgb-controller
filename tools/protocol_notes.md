@@ -209,10 +209,12 @@ Bytes 66-133: Per-effect parameters (2 bytes per effect) ← KEY FIELDS
 Bytes 134-135: 0x5A 0xA5 terminator
 ```
 
-## Command 0x08 — Direct Mode (OpenRGB, UNCONFIRMED)
+## Command 0x08 — Direct Mode (CONFIRMED via Aula software capture #4)
 
-From OpenRGB SinowealthKeyboard10c analysis. NOT observed in Aula software captures.
-May work for real-time temporary control (reverts after ~1s keepalive timeout).
+First found in OpenRGB SinowealthKeyboard10c. USB capture #4 (2026-03-28) confirmed
+that the Aula Windows software uses it for its audio-reactive "Soft Dance" mode:
+real-time per-key RGB at ~20 fps while music plays, ~4 fps (all black) when idle.
+Reverts after ~1s keepalive timeout.
 
 ```
 Byte 0x00: 0x06  (report ID)
@@ -220,8 +222,38 @@ Byte 0x01: 0x08  (command: set LEDs direct)
 Byte 0x04: 0x01
 Byte 0x06: 0x7A  (122)
 Byte 0x07: 0x01
-Bytes 0x08+: RGB data, 3 bytes per LED (interleaved, NOT planar)
+Bytes 0x08+: RGB data, 3 bytes per LED (interleaved R,G,B — NOT planar like 0x06)
+             offset of an LED's red byte = led_index * 3 + 0x08
 ```
+
+### Audio mode sequence seen in the Aula software (capture #4)
+
+Enable, before the 0x08 stream (first byte = HID report ID):
+1. `39 20 06 00 01 00` — parameter reset (report 0x39)
+2. `3c 20 01 00` — **audio mode enable** (report 0x3C)
+3. `36 20 19 ...` — audio config (report 0x36)
+4. `37 20 23 ...` — audio data (report 0x37)
+5. `35 20 07 ...` — checksum (report 0x35)
+6. `39 20 06 01 01 00` — confirm (report 0x39)
+7. 0x08 stream starts
+
+Disable: the 0x08 stream stops, then CONFIG_READ (0x84) + CONFIG_WRITE (0x04)
+restore the previous effect.
+
+Changing audio settings while the mode is on (colour, gain, smooth, autogain)
+sends packets with report IDs 0x00 and 0xA1, independent of the main protocol.
+Not decoded.
+
+### Colorful vs single colour (capture #4)
+
+Toggling "colourful" for Static, Respire and FlashAway changes **nothing** in the
+report 0x06 traffic: the 0x0A colour data and the config write are byte-identical.
+The toggle goes through report 0x39 instead:
+
+- Format: `39 20 06 [flag] 01 [value]`, flag 0 = set, 1 = confirm
+- Each change is a triple: set → checksum (0x35) → confirm
+
+FlashAway in the Aula UI is effect_id 0x04 (Spectrum), confirming effect_id = UI index.
 
 ## Effect Speed/Brightness — Two Methods
 
@@ -403,3 +435,4 @@ the internal LED driver addressing. The mapping was extracted from KB.ini K entr
 | 2026-03-28 | capture.pcap  | USB capture #1        | W=blue, all=red, brightness, rainbow — decoded 4-step protocol |
 | 2026-03-28 | capture2.pcap | USB capture #2        | all=green, all=white, LED off — confirmed effect_id + LED[0] color mapping |
 | 2026-03-28 | capture3.pcap | USB capture #3        | Handshake (model query 0x82), Breathing/speed — discovered report 0x35-0x39 |
+| 2026-03-28 | yeni_yakalamalar.pcap | USB capture #4 (10 MB) | Static/Respire/FlashAway single vs colourful, Soft Dance audio mode — confirmed 0x08 in the Aula software, found report 0x3C |
